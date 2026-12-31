@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Environment
+.env
+
+# Frontend
+node_modules/
+.next/
+*.tsbuildinfo
+
+# Uploads / local data
+uploads/
+
+.clinerules
+ROADMAP*.md
+PROJECT_BACKLOG.md
+backend/seed_demo.py

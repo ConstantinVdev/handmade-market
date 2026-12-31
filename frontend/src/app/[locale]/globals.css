@@ -1,0 +1,23 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    background-color: var(--color-stone-50);
+    color: var(--color-stone-900);
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  html.dark {
+    background-color: var(--color-stone-950);
+    color: var(--color-stone-100);
+  }
+}

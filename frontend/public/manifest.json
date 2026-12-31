@@ -1,0 +1,10 @@
+{
+  "name": "Handmade-Market",
+  "short_name": "Handmade",
+  "description": "Marketplace for unique handmade goods from independent makers.",
+  "start_url": "/en",
+  "display": "standalone",
+  "background_color": "#fafaf9",
+  "theme_color": "#1c1917",
+  "lang": "en"
+}
