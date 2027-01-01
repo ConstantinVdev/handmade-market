@@ -12,6 +12,10 @@ node_modules/
 .next/
 *.tsbuildinfo
 
+# Tests
+test-results/
+playwright-report/
+
 # Uploads / local data
 uploads/
 

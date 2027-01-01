@@ -13,6 +13,7 @@ interface CatalogViewProps {
   initialSearch: string;
   initialCategory: string;
   initialInStockOnly: boolean;
+  initialOnSaleOnly: boolean;
   hasError: boolean;
 }
 
@@ -22,6 +23,14 @@ const PRIMARY_BUTTON_STYLES =
   'min-h-11 rounded-lg bg-stone-900 dark:bg-stone-100 px-4 text-sm font-medium text-white dark:text-stone-900 hover:bg-stone-800 dark:hover:bg-stone-300';
 const SECONDARY_BUTTON_STYLES =
   'min-h-11 rounded-lg border border-stone-300 dark:border-stone-700 px-4 text-sm font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800';
+const CHECKBOX_STYLES = 'h-5 w-5 rounded border-stone-300 dark:border-stone-700';
+
+interface FilterState {
+  search: string;
+  category: string;
+  inStockOnly: boolean;
+  onSaleOnly: boolean;
+}
 
 export function CatalogView({
   categories,
@@ -30,6 +39,7 @@ export function CatalogView({
   initialSearch,
   initialCategory,
   initialInStockOnly,
+  initialOnSaleOnly,
   hasError
 }: CatalogViewProps) {
   const t = useTranslations('Catalog');
@@ -41,8 +51,9 @@ export function CatalogView({
   const [search, setSearch] = useState(initialSearch);
   const [category, setCategory] = useState(initialCategory);
   const [inStockOnly, setInStockOnly] = useState(initialInStockOnly);
+  const [onSaleOnly, setOnSaleOnly] = useState(initialOnSaleOnly);
 
-  const applyFilters = (next: {search: string; category: string; inStockOnly: boolean}) => {
+  const applyFilters = (next: FilterState) => {
     const query = new URLSearchParams();
     const trimmed = next.search.trim();
     if (trimmed !== '') {
@@ -54,19 +65,23 @@ export function CatalogView({
     if (next.inStockOnly) {
       query.set('in_stock', '1');
     }
+    if (next.onSaleOnly) {
+      query.set('on_sale', '1');
+    }
     const queryString = query.toString();
     router.push(queryString === '' ? '/' : `/?${queryString}`);
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    applyFilters({search, category, inStockOnly});
+    applyFilters({search, category, inStockOnly, onSaleOnly});
   };
 
   const handleReset = () => {
     setSearch('');
     setCategory('');
     setInStockOnly(false);
+    setOnSaleOnly(false);
     router.push('/');
   };
 
@@ -109,9 +124,18 @@ export function CatalogView({
             type="checkbox"
             checked={inStockOnly}
             onChange={(event) => setInStockOnly(event.target.checked)}
-            className="h-5 w-5 rounded border-stone-300 dark:border-stone-700"
+            className={CHECKBOX_STYLES}
           />
           {t('inStockOnly')}
+        </label>
+        <label className="flex min-h-11 items-center gap-2 text-sm text-stone-700 dark:text-stone-200 sm:w-auto">
+          <input
+            type="checkbox"
+            checked={onSaleOnly}
+            onChange={(event) => setOnSaleOnly(event.target.checked)}
+            className={CHECKBOX_STYLES}
+          />
+          {t('onSaleOnly')}
         </label>
         <div className="flex w-full gap-2 sm:w-auto">
           <button type="submit" className={`${PRIMARY_BUTTON_STYLES} flex-1 sm:flex-none`}>

@@ -30,6 +30,7 @@ interface VariantFormState {
   color: string;
   sku: string;
   price: string;
+  compareAtPrice: string;
   stock: string;
 }
 
@@ -40,6 +41,7 @@ const EMPTY_FORM: VariantFormState = {
   color: '',
   sku: '',
   price: '',
+  compareAtPrice: '',
   stock: '1'
 };
 
@@ -125,6 +127,7 @@ export function MasterProductVariants({product, onChanged}: MasterProductVariant
         title,
         attributes,
         price: form.price.trim(),
+        compare_at_price: form.compareAtPrice.trim() === '' ? null : form.compareAtPrice.trim(),
         stock: Number(form.stock),
         is_default: false,
         position: variants.length
@@ -270,6 +273,18 @@ export function MasterProductVariants({product, onChanged}: MasterProductVariant
               inputMode="decimal"
               value={form.price}
               onChange={(event) => updateForm({price: event.target.value})}
+              className={INPUT_STYLES}
+            />
+          </label>
+          <label className={LABEL_STYLES}>
+            {t('variantCompareAtPrice')}
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              inputMode="decimal"
+              value={form.compareAtPrice}
+              onChange={(event) => updateForm({compareAtPrice: event.target.value})}
               className={INPUT_STYLES}
             />
           </label>

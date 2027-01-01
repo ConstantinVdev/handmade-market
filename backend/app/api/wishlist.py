@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
-from app.api.serializers import card_to_public
+from app.api.serializers import cards_to_public
 from app.core.db import get_db
 from app.models.user import User
 from app.schemas.wishlist import (
@@ -45,7 +45,7 @@ def toggle_product_like(
 def read_wishlist(session: DbSession, current_user: CurrentUser) -> WishlistResponse:
     cards, product_ids = wishlist_service.list_user_wishlist(session, current_user)
     return WishlistResponse(
-        items=[card_to_public(card) for card in cards], product_ids=product_ids
+        items=cards_to_public(session, cards), product_ids=product_ids
     )
 
 

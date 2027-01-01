@@ -49,6 +49,10 @@ class ProductVariantResponse(BaseModel):
     title: dict[str, str]
     attributes: dict[str, str]
     price: Decimal
+    compare_at_price: Decimal | None
+    effective_price: Decimal
+    original_price: Decimal | None
+    discount_percent: Decimal | None
     stock: int
     is_default: bool
     position: int
@@ -59,9 +63,17 @@ class ProductVariantCreateRequest(BaseModel):
     title: LocalizedText = Field(min_length=1)
     attributes: dict[AttributeName, AttributeValue] = Field(default_factory=dict)
     price: Money = Field(gt=0)
+    compare_at_price: Money | None = None
     stock: int = Field(default=1, ge=0)
     is_default: bool = False
     position: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _compare_at_price_above_price(self) -> Self:
+        # A struck-through price only makes sense when it is higher than the charged price
+        if self.compare_at_price is not None and self.compare_at_price <= self.price:
+            raise ValueError("compare_at_price must be greater than price")
+        return self
 
 
 class ProductVariantUpdateRequest(ProductVariantCreateRequest):
@@ -97,6 +109,9 @@ class ProductPublicResponse(BaseModel):
     title: dict[str, str]
     description: dict[str, str]
     price: Decimal
+    effective_price: Decimal
+    original_price: Decimal | None
+    discount_percent: Decimal | None
     vat_rate: Decimal
     stock: int
     is_unique: bool

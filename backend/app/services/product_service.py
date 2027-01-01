@@ -12,6 +12,7 @@ from app.models.product import Category, Product, ProductImage, ProductVariant
 from app.models.shop import Shop
 from app.models.user import User, UserRole
 from app.schemas.product import ProductCreateRequest, ProductUpdateRequest
+from app.services import sale_service
 
 PRODUCT_MANAGER_ROLES = frozenset({UserRole.MASTER, UserRole.SUPERADMIN})
 MAX_BATCH_IDS = 20
@@ -105,6 +106,7 @@ def list_public_products(
     shop_slug: str | None = None,
     search: str | None = None,
     in_stock_only: bool = False,
+    on_sale_only: bool = False,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[ProductCard], int]:
@@ -121,6 +123,8 @@ def list_public_products(
         stmt = stmt.where(Shop.slug == _normalize_slug(shop_slug))
     if in_stock_only:
         stmt = stmt.where(Product.stock > 0)
+    if on_sale_only:
+        stmt = stmt.where(sale_service.on_sale_product_condition(session))
     term = (search or "").strip()
     if term:
         pattern = _like_pattern(term)

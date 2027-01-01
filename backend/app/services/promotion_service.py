@@ -12,7 +12,7 @@ from app.models.product import Product, ProductVariant
 from app.models.promotion import Coupon, DiscountType, GiftCard
 from app.models.user import User
 from app.schemas.order import CheckoutItemInput
-from app.services import shop_service
+from app.services import sale_service, shop_service
 
 MONEY_PLACES = Decimal("0.01")
 PERCENT = Decimal("100")
@@ -228,6 +228,17 @@ def list_gift_cards(session: Session) -> list[GiftCard]:
     return list(session.scalars(query.order_by(GiftCard.created_at.desc(), GiftCard.id.desc())))
 
 
+def list_master_sale_campaigns(session: Session, user: User) -> list[SaleCampaign]:
+    shop = shop_service.get_my_shop(session, user)
+    return list(
+        session.scalars(
+            select(SaleCampaign)
+            .where(SaleCampaign.shop_id == shop.id)
+            .order_by(SaleCampaign.created_at.desc(), SaleCampaign.id.desc())
+        )
+    )
+
+
 def _money(value: Decimal) -> Decimal:
     return Decimal(value).quantize(MONEY_PLACES, rounding=ROUND_HALF_UP)
 
@@ -253,13 +264,17 @@ def _cart_subtotals(session: Session, items: Sequence[CheckoutItemInput]) -> dic
     if not demand:
         return {}
     rows = session.execute(
-        select(ProductVariant.id, ProductVariant.price, Product.shop_id)
+        select(ProductVariant, Product.shop_id, Product.category_id)
         .join(Product, Product.id == ProductVariant.product_id)
         .where(ProductVariant.id.in_(sorted(demand)), Product.is_published.is_(True))
     ).all()
+    campaigns = sale_service.list_active_sale_campaigns(session)
     subtotals: dict[int, Decimal] = {}
-    for variant_id, price, shop_id in rows:
-        line_total = _money(_money(price) * demand[variant_id])
+    for variant, shop_id, category_id in rows:
+        pricing = sale_service.resolve_variant_pricing(
+            variant, shop_id=shop_id, category_id=category_id, campaigns=campaigns
+        )
+        line_total = _money(pricing.effective_price * demand[variant.id])
         subtotals[shop_id] = _money(subtotals.get(shop_id, ZERO) + line_total)
     return subtotals
 
@@ -412,3 +427,4 @@ def _record_audit(
         )
     )
     session.flush()
+

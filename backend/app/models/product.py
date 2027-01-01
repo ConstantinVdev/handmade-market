@@ -95,6 +95,8 @@ class ProductVariant(Base):
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    # Struck-through reference price; a value above `price` marks the variant as on sale
+    compare_at_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     stock: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default=text("1")
     )

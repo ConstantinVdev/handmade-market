@@ -11,6 +11,7 @@ export interface ProductVariantInput {
   title: LocalizedText;
   attributes: Record<string, string>;
   price: string;
+  compare_at_price?: string | null;
   stock: number;
   is_default?: boolean;
   position?: number;

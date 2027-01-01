@@ -2,6 +2,7 @@
 
 import {useState} from 'react';
 import {useLocale, useTranslations} from 'next-intl';
+import {DiscountPrice} from '@/components/catalog/discount-price';
 import {ContactMakerButton} from '@/components/product/contact-maker-button';
 import {Link} from '@/i18n/navigation';
 import {trackAnalyticsEvent} from '@/lib/analytics';
@@ -70,9 +71,12 @@ export function ProductPurchasePanel({product}: ProductPurchasePanelProps) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-2xl font-semibold text-stone-900 dark:text-stone-100">
-          {formatDisplayPrice(price, currency, rates, locale)}
-        </span>
+        <DiscountPrice
+          price={selected?.effective_price ?? price}
+          originalPrice={selected?.original_price ?? product.original_price}
+          discountPercent={selected?.discount_percent ?? product.discount_percent}
+          size="lg"
+        />
         {isSoldOut ? (
           <span className="rounded-full border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950 px-3 py-1 text-xs font-medium text-rose-800 dark:text-rose-200">
             {t('soldOut')}
@@ -119,7 +123,7 @@ export function ProductPurchasePanel({product}: ProductPurchasePanelProps) {
                 <span className="font-medium">{label}</span>
                 {attributes !== '' && <span className="text-xs opacity-80">{attributes}</span>}
                 <span className="text-xs opacity-80">
-                  {formatDisplayPrice(variant.price, currency, rates, locale)} ·{' '}
+                  {formatDisplayPrice(variant.effective_price ?? variant.price, currency, rates, locale)} ·{' '}
                   {t('stockCount', {count: variant.stock})}
                 </span>
               </button>

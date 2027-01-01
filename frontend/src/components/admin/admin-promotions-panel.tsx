@@ -4,7 +4,8 @@ import {useEffect, useState, type FormEvent} from 'react';
 import {useLocale, useTranslations} from 'next-intl';
 import {CouponCreateForm} from '@/components/promotions/coupon-create-form';
 import {CouponList} from '@/components/promotions/coupon-list';
-import {formatPrice} from '@/lib/products';
+import {SaleCampaignsPanel} from '@/components/promotions/sale-campaigns-panel';
+import {fetchProducts, formatPrice, type Product} from '@/lib/products';
 import {
   createAdminCoupon,
   createAdminGiftCard,
@@ -13,6 +14,7 @@ import {
   type Coupon,
   type GiftCard
 } from '@/lib/promotions';
+import {createAdminSale, fetchAdminSales, updateAdminSale} from '@/lib/sales';
 
 const INPUT_STYLES =
   'min-h-11 w-full rounded-lg border border-stone-300 dark:border-stone-700 px-3 text-sm text-stone-900 dark:text-stone-100 focus:border-stone-900 dark:focus:border-stone-300 focus:outline-none';
@@ -22,6 +24,12 @@ const PRIMARY_BUTTON_STYLES =
 function formatDate(value: string, locale: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(locale);
+}
+
+// Platform sales may target any published storefront product.
+async function fetchPublishedProducts(): Promise<Product[]> {
+  const list = await fetchProducts({limit: 100});
+  return list.items;
 }
 
 interface GiftCardFormProps {
@@ -259,6 +267,14 @@ export function AdminPromotionsPanel() {
         <GiftCardForm onCreated={handleCardCreated} />
         <GiftCardList cards={cards} />
       </section>
+
+      <SaleCampaignsPanel
+        namespace="Admin"
+        fetchCampaigns={fetchAdminSales}
+        createCampaign={createAdminSale}
+        updateCampaign={updateAdminSale}
+        fetchProducts={fetchPublishedProducts}
+      />
     </div>
   );
 }

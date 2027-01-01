@@ -3,12 +3,11 @@
 import {useState} from 'react';
 import {useLocale, useTranslations} from 'next-intl';
 import {Link} from '@/i18n/navigation';
+import {DiscountPrice} from '@/components/catalog/discount-price';
 import {LikeButton} from '@/components/catalog/like-button';
 import {trackAnalyticsEvent} from '@/lib/analytics';
-import {formatDisplayPrice} from '@/lib/currency';
 import {pickLocalized, resolveMediaUrl, type Product, type ProductVariant} from '@/lib/products';
 import {useCart} from '@/lib/use-cart';
-import {useCurrency} from '@/lib/use-currency';
 
 interface ProductCardProps {
   product: Product;
@@ -42,7 +41,6 @@ export function ProductCard({product}: ProductCardProps) {
   const tProduct = useTranslations('Product');
   const tCart = useTranslations('Cart');
   const locale = useLocale();
-  const {currency, rates} = useCurrency();
   const {items, add} = useCart();
   const title = pickLocalized(product.title, locale) || product.slug;
   const cover = product.images[0];
@@ -53,7 +51,8 @@ export function ProductCard({product}: ProductCardProps) {
   const [selectedQty, setSelectedQty] = useState(1);
   const variant =
     product.variants.find((candidate) => candidate.id === selectedId) ?? defaultVariant(product);
-  const price = variant?.price ?? product.price;
+  const price =
+    variant?.effective_price ?? variant?.price ?? product.effective_price ?? product.price;
   const isSoldOut = variant === undefined || variant.stock <= 0;
   const inCartQty =
     variant === undefined ? 0 : items.find((item) => item.variantId === variant.id)?.quantity ?? 0;
@@ -172,9 +171,11 @@ export function ProductCard({product}: ProductCardProps) {
               ))}
             </select>
           )}
-          <span className="truncate text-sm font-semibold text-stone-900 dark:text-stone-100">
-            {formatDisplayPrice(price, currency, rates, locale)}
-          </span>
+          <DiscountPrice
+            price={price}
+            originalPrice={variant?.original_price ?? product.original_price}
+            discountPercent={variant?.discount_percent ?? product.discount_percent}
+          />
           {renderPurchaseRow()}
         </div>
       </div>

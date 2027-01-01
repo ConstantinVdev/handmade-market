@@ -25,6 +25,7 @@ export default async function HomePage({params, searchParams}: HomePageProps) {
   const search = firstValue(query.search).slice(0, 120);
   const category = firstValue(query.category);
   const inStockOnly = firstValue(query.in_stock) === '1';
+  const onSaleOnly = firstValue(query.on_sale) === '1';
 
   let categories: Category[] = [];
   let list: ProductList = {items: [], total: 0, limit: PAGE_SIZE, offset: 0};
@@ -32,7 +33,9 @@ export default async function HomePage({params, searchParams}: HomePageProps) {
   try {
     const [loadedCategories, loadedList] = await Promise.all([
       fetchCategories(),
-      fetchProducts({search, categorySlug: category, inStockOnly, limit: PAGE_SIZE})
+      fetchProducts({
+        search, categorySlug: category, inStockOnly, onSaleOnly, limit: PAGE_SIZE
+      })
     ]);
     categories = loadedCategories;
     list = loadedList;
@@ -46,13 +49,14 @@ export default async function HomePage({params, searchParams}: HomePageProps) {
       <p className="mt-2 text-sm text-stone-700 dark:text-stone-200 sm:text-base">{t('subtitle')}</p>
       <div className="mt-6">
         <CatalogView
-          key={`${search}|${category}|${inStockOnly ? '1' : '0'}`}
+          key={`${search}|${category}|${inStockOnly ? '1' : '0'}|${onSaleOnly ? '1' : '0'}`}
           categories={categories}
           products={list.items}
           total={list.total}
           initialSearch={search}
           initialCategory={category}
           initialInStockOnly={inStockOnly}
+          initialOnSaleOnly={onSaleOnly}
           hasError={hasError}
         />
       </div>

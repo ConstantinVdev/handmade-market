@@ -12,7 +12,7 @@
 ```text
 backend/app/
   main.py              app: FastAPI (includes api.auth, api.shops, api.products, api.wishlist, api.orders, api.promotions
-                       (promotions + master_coupons + admin_promotions routers), api.master_ops, api.admin, api.chat,
+                       (promotions + master_coupons + master_sales + admin_promotions routers), api.master_ops, api.admin, api.chat,
                        api.reviews routers); CORS ALLOWED_ORIGINS = ["http://localhost:3000"]; StaticFiles at settings.MEDIA_URL;
                        GET /api/health -> HealthResponse
   core/config.py       Settings(BaseSettings): DATABASE_URL, JWT_SECRET_KEY, ACCESS/REFRESH_TOKEN_EXPIRE_*,
@@ -32,11 +32,14 @@ backend/app/
                        RESTRICT, JSONB shipping_address, coupon_code, discount_amount, gift_card_code,
                        gift_card_amount), SubOrder (order CASCADE, shop RESTRICT, Numeric commission),
                        OrderItem (JSONB snapshots), WebhookEvent (unique provider + event_id); product.py Category,
-                       Product, ProductVariant (unique nullable sku, JSONB title/attributes, is_default, position),
-                       ProductImage; promotion.py DiscountType(percent | fixed), Coupon (unique code, nullable shop_id
-                       CASCADE, discount_type, discount_value, min_order_amount, max_uses, used_count, expires_at,
-                       is_active), GiftCard (unique code, initial/current_balance, currency EUR, recipient_email,
-                       expires_at, is_active); wishlist.py AnalyticsEventType(VIEW_ITEM | ADD_TO_CART | SHARE), WishlistItem,
+                       Product, ProductVariant (unique nullable sku, JSONB title/attributes, compare_at_price Numeric(10,2)
+                       nullable, is_default, position), ProductImage; promotion.py DiscountType(percent | fixed), Coupon
+                       (unique code, nullable shop_id CASCADE, discount_type, discount_value, min_order_amount, max_uses,
+                       used_count, expires_at, is_active), SaleCampaign (nullable shop_id CASCADE, nullable category_id
+                       CASCADE, nullable product_id CASCADE, JSONB name, discount_percent Numeric(5,2), starts_at,
+                       ends_at, is_active), GiftCard
+                       (unique code, initial/current_balance, currency EUR, recipient_email, expires_at, is_active);
+                       wishlist.py AnalyticsEventType(VIEW_ITEM | ADD_TO_CART | SHARE), WishlistItem,
                        AnalyticsEvent; operations.py PayoutStatus(requested | paid | rejected), ReturnStatus
                        (requested | approved | rejected | refunded), Payout (shop RESTRICT, Numeric amount, status,
                        payout_method, paid_at), ReturnRequest (unique sub_order CASCADE, buyer RESTRICT,
@@ -53,7 +56,9 @@ backend/app/
   schemas/             auth.py: Register/Login/Refresh/Logout/OAuthLoginRequest, TokenPairResponse, UserResponse, PasswordReset(Request|ConfirmRequest|AcceptedResponse), ActiveSessionResponse;
                        shop.py: ShopUpsertRequest, ShopResponse, PublicShopResponse, DeviceToken*Request/Response;
                        product.py: CategoryCreate/Response, ProductImageResponse, ProductVariant(Response|Create|
-                       Update)Request, Product(Create|Update|Public|List|View)Response (is_unique => stock <= 1);
+                       Update)Request (compare_at_price > price), Product(Create|Update|Public|List|View)Response (is_unique
+                       => stock <= 1; variant/product carry compare_at_price, effective_price, original_price,
+                       discount_percent);
                        config.py: PublicConfigResponse; wishlist.py: WishlistProductId/LikeResponse/Response, WishlistMerge
                        (Request|Response), AnalyticsEventRequest; chat.py: ChatThreadCreateRequest(shop_slug, product_id?),
                        ChatThreadResponse, ChatThreadListResponse(total_unread), ChatMessageCreateRequest(body),
@@ -79,6 +84,10 @@ backend/app/
                        AuditLogResponse;
                        promotion.py: CouponCreateRequest(code, discount_type DiscountType, discount_value > 0,
                        min_order_amount >= 0, max_uses?, expires_at?; percent <= 100), CouponResponse,
+                       SaleCampaignCreateRequest(name, discount_percent 0..100, starts_at?, ends_at?, is_active,
+                       category_id?, product_id?), AdminSaleCampaignCreateRequest (+shop_id?), SaleCampaignUpdateRequest(
+                       name?, discount_percent?, starts_at?, ends_at?, is_active?, category_id?, clear_window),
+                       AdminSaleCampaignUpdateRequest (+shop_id?), SaleCampaignResponse(product_id),
                        GiftCardCreateRequest(code, initial_balance > 0, recipient_email?, expires_at?),
                        GiftCardResponse, PromotionPreviewRequest(items min 1, coupon_code?, gift_card_code?),
                        PromotionPreviewResponse(raw_total, discount_amount, gift_card_amount, final_total, codes)
@@ -94,7 +103,7 @@ backend/app/
                        token) -> DeviceToken | bool
   services/product_service.py ProductError (+11 subclasses); PRODUCT_MANAGER_ROLES, MAX_BATCH_IDS = 20, MAX_PRODUCT_IMAGES = 8, SEARCH_LOCALES;
                        ProductCard(product, shop_slug, shop_name, images, variants); list_categories(session); create_category(session, slug, name);
-                       list_public_products(session, *, category_slug=None, shop_slug=None, search=None, in_stock_only=False, limit=20, offset=0) ->
+                       list_public_products(session, *, category_slug=None, shop_slug=None, search=None, in_stock_only=False, on_sale_only=False, limit=20, offset=0) ->
                        tuple[list[ProductCard], int]; get_public_product_by_slug(session, slug) -> ProductCard; get_products_by_ids(session, ids) ->
                        list[ProductCard]; increment_product_views(session, slug) -> int; build_product_cards(session, rows); list_master_products(session, user);
                        create_master_product / update_master_product(session, user, [product_id,] data) -> ProductCard; delete_master_product /
@@ -127,18 +136,33 @@ backend/app/
                        (profile, oauth_accounts, shop, orders with items, reviews, own chat_messages); anonymize_user_account(session, user) -> User (keeps Order financials)
 
   services/promotion_service.py PromotionError (+InvalidCouponError, InvalidGiftCardError, PromotionCodeAlreadyExistsError);
-                       MONEY_PLACES, PERCENT; PromotionPreview(raw_totals...); AppliedPromotions(PromotionPreview + shop_discounts);
-                       preview_promotions(session, *, items, coupon_code=None, gift_card_code=None) -> PromotionPreview (no locks);
-                       apply_promotions_on_checkout(session, *, shop_subtotals, coupon_code=None, gift_card_code=None) ->
-                       AppliedPromotions (FOR UPDATE on coupon/gift card, used_count += 1, balance -= amount, no commit);
-                       create_platform_coupon / create_master_coupon / create_gift_card(session, [admin | user], *, code, ...)
-                       -> Coupon | GiftCard (codes upper-cased, superadmin actions -> AuditLog); list_platform_coupons /
-                       list_master_coupons(session, [user]) / list_gift_cards(session)
+                       MONEY_PLACES, PERCENT; PromotionPreview (raw_totals...); AppliedPromotions(PromotionPreview +
+                       shop_discounts); preview_promotions(session, *, items, coupon_code=None, gift_card_code=None) ->
+                       PromotionPreview (no locks, effective prices via sale_service); apply_promotions_on_checkout(session, *,
+                       shop_subtotals, coupon_code=None, gift_card_code=None) -> AppliedPromotions (FOR UPDATE on coupon/gift
+                       card, used_count += 1, balance -= amount, no commit); create_platform_coupon / create_master_coupon /
+                       create_gift_card(session, [admin | user], *, code, ...) -> Coupon | GiftCard (codes upper-cased,
+                       superadmin actions -> AuditLog); list_platform_coupons / list_master_coupons(session, [user]) /
+                       list_gift_cards(session)
+  services/sale_service.py     SaleCampaignError (+SaleCampaignNotFoundError 404, InvalidSaleCampaignError 400,
+                       SaleCampaignProductNotFoundError 404); MONEY_PLACES, PERCENT; VariantPricing(effective_price,
+                       original_price, discount_percent); list_active_sale_campaigns(session, *, now=None);
+                       find_best_sale_campaign(campaigns, *, shop_id, category_id, product_id=None, now=None) (highest percent
+                       wins); resolve_variant_pricing(variant, *, shop_id, category_id, campaigns) -> VariantPricing (campaign
+                       beats compare_at_price; product scope taken from variant.product_id); on_sale_product_condition(session,
+                       *, now=None) -> ColumnElement (shop | category | product scope); list_master_sale_campaigns(session,
+                       user) / list_all_sale_campaigns(session); create_master_sale_campaign / create_admin_sale_campaign(
+                       session, [user | admin], *, discount_percent, category_id?/product_id?/shop_id?) -> SaleCampaign
+                       (product_id must exist and belong to the master's shop); update_master_sale_campaign /
+                       update_admin_sale_campaign(session, [user | admin], campaign_id, *, name?, discount_percent?, starts_at?,
+                       ends_at?, is_active?, category_id?, clear_window=False) -> SaleCampaign (admin mutations -> AuditLog
+                       sale_campaign.created/updated)
   services/order_service.py OrderError (+7 subclasses); get_effective_commission_rate(session, shop=None) -> Decimal; create_checkout_order(session,
                        buyer, *, items, shipping_address, payment_provider, idempotency_key, locale="en", coupon_code=None,
                        gift_card_code=None) -> Order (idempotent replay, FOR UPDATE by
-                       variant id asc, applies promotions, coupon share lowers SubOrder subtotal, SubOrders per shop_id,
-                       Decimal commission, reserves stock); release_expired_reservations(session, now=None) -> int;
+                       variant id asc, applies promotions, effective sale price per line, coupon share lowers SubOrder
+                       subtotal, SubOrders per shop_id, Decimal commission, reserves stock);
+                       release_expired_reservations(session, now=None) -> int;
                        mark_order_paid(session, order_id, *, payment_session_id=None); list_buyer_orders(session, buyer); get_buyer_order(session, buyer, order_id)
   services/master_ops_service.py MasterOpsError (+SubOrderNotFound, InvalidSubOrderTransition, TrackingRequired, InsufficientBalance); TRANSITIONS;
                        MasterSubOrderView(sub_order, order_number, shipping_address, items); MasterFinanceSummary; ProductAnalytics; MasterAnalytics;
@@ -161,10 +185,12 @@ backend/app/
                        GET /me -> UserResponse, /sessions -> list[ActiveSessionResponse], /me/export -> GDPR JSON (attachment); DELETE /sessions/{session_id} (204 | 404)
   api/shops.py         routers /api/shops + /api/devices; GET|PUT /api/shops/me -> ShopResponse (403 buyer, 404 not created, 409 slug taken);
                        GET /api/shops/{slug} -> PublicShopResponse; POST /api/devices/token (201, 409) -> DeviceTokenResponse; DELETE -> 204
-  api/serializers.py   media_url(path), image_response(image), variant_response(variant), card_to_public(card)
+  api/serializers.py   media_url(path), image_response(image), variant_response(variant, pricing=None), card_to_public(card,
+                       campaigns=()) (product sale info = cheapest variant), cards_to_public(session, cards)
   api/products.py      routers /api/categories + /api/products + /api/config + /api/master/products; ERROR_RESPONSES;
                        GET|POST /api/categories (POST superadmin only, 201); GET /api/config/public -> PublicConfigResponse;
-                       GET /api/products?category_slug&shop_slug&search&in_stock_only&limit&offset; GET /api/products/by-ids?ids=;
+                       GET /api/products?category_slug&shop_slug&search&in_stock_only&on_sale_only&limit&offset;
+                       GET /api/products/by-ids?ids=;
                        GET /api/products/{slug}; POST /api/products/{slug}/view; master: GET|POST /api/master/products;
                        PUT|DELETE /{product_id}; POST /images (multipart `file`, 201); DELETE /images/{image_id} (204); POST /variants (201);
                        PUT|DELETE /variants/{variant_id} (204)
@@ -178,11 +204,14 @@ backend/app/
                        GET /api/orders/my, GET /api/orders/{order_id}
                        (404 foreign, 401 guest); POST /api/orders/sub-orders/{sub_order_id}/return (201) -> ReturnRequestResponse;
                        POST /api/webhooks/stripe | /api/webhooks/paypal (raw body, 400 bad signature, 200 {status})
-  api/promotions.py    routers /api/promotions + /api/master/coupons + /api/admin (admin_promotions_router, superadmin gate);
-                       PROMOTION_ERROR_RESPONSES (400 invalid coupon/gift card, 409 code taken), MASTER_PROMOTION_ERROR_RESPONSES
-                       (+403 role, 404 shop); POST /api/promotions/preview -> PromotionPreviewResponse (public);
-                       GET|POST /api/master/coupons (201) -> CouponResponse; GET|POST /api/admin/coupons (201);
-                       GET|POST /api/admin/gift-cards (201) -> GiftCardResponse
+  api/promotions.py    routers /api/promotions + /api/master/coupons + /api/master/sales + /api/admin (admin_promotions_router,
+                       superadmin gate); PROMOTION_ERROR_RESPONSES (404 sale campaign/product, 400 invalid coupon/gift card/
+                       campaign, 409 code taken), SALE_ROUTE_ERRORS, MASTER_PROMOTION_ERROR_RESPONSES (+403 role, 404 shop);
+                       POST /api/promotions/preview -> PromotionPreviewResponse (public); GET|POST /api/master/coupons (201)
+                       -> CouponResponse; GET|POST /api/master/sales (201), PATCH /api/master/sales/{campaign_id} ->
+                       SaleCampaignResponse; GET|POST /api/admin/coupons (201); GET|POST /api/admin/gift-cards (201) ->
+                       GiftCardResponse; GET|POST /api/admin/sales (201), PATCH /api/admin/sales/{campaign_id} ->
+                       SaleCampaignResponse (sale routes delegate to sale_service)
   api/master_ops.py    router /api/master; MASTER_OPS_ERROR_RESPONSES (403 role, 404 shop/sub-order, 409 transition/balance, 422 tracking);
                        GET /api/master/orders -> list[MasterSubOrderResponse]; PATCH /api/master/orders/{sub_order_id}/status;
                        GET /api/master/finance -> MasterFinanceSummaryResponse; POST /api/master/payouts (201) -> PayoutResponse;
@@ -229,14 +258,14 @@ frontend/src/
   lib/theme.ts         ThemeMode('light'|'dark'), THEMES, THEME_STORAGE_KEY, THEME_CHANGED_EVENT, THEME_INIT_SCRIPT (inline <head> script);
                        normalizeTheme(value), readStoredTheme(), applyTheme(theme) (toggles .dark on documentElement), storeTheme(theme),
                        toggleTheme(theme), subscribeToTheme(listener) -> unsubscribe; use-theme.ts useTheme() -> {theme, setTheme, toggle}
-  lib/variants.ts      ProductVariantInput; createProductVariant(productId, input) -> ProductVariant, updateProductVariant(productId, variantId,
+  lib/variants.ts      ProductVariantInput (compare_at_price?); createProductVariant(productId, input) -> ProductVariant, updateProductVariant(productId, variantId,
                        input), deleteProductVariant(productId, variantId)
-  lib/products.ts      Product, ProductVariant, Category, ProductImage, ProductFilters, MasterProductInput, ProductApiError; isProductVariant(value);
-                       pickLocalized(record, locale) -> string (locale -> en -> de -> first); resolveMediaUrl(url) -> string; formatPrice(price,
-                       locale) -> string (Intl EUR); toProductApiError(response); normalizeProductIds(ids) -> number[]; fetchCategories(),
-                       fetchProducts(filters), fetchProductBySlug(slug) -> Product | null, fetchProductsByIds(ids), recordProductView(slug),
-                       toggleProductLike(productId), fetchWishlist(), mergeGuestWishlist(productIds), fetchMasterProducts(),
-                       createMasterProduct(input), updateMasterProduct(productId, input), deleteMasterProduct(productId),
+  lib/products.ts      Product, ProductVariant (effective_price, original_price, discount_percent), Category, ProductImage, ProductFilters (onSaleOnly ->
+                       on_sale_only), MasterProductInput, ProductApiError; isProductVariant(value); pickLocalized(record, locale) -> string (locale -> en ->
+                       de -> first); resolveMediaUrl(url) -> string; formatPrice(price, locale) -> string (Intl EUR); toProductApiError(response);
+                       normalizeProductIds(ids) -> number[]; fetchCategories(), fetchProducts(filters), fetchProductBySlug(slug) -> Product | null,
+                       fetchProductsByIds(ids), recordProductView(slug), toggleProductLike(productId), fetchWishlist(), mergeGuestWishlist(productIds),
+                       fetchMasterProducts(), createMasterProduct(input), updateMasterProduct(productId, input), deleteMasterProduct(productId),
                        uploadProductImage(productId, file), deleteProductImage(productId, imageId)
   lib/client-lists.ts  WISHLIST_STORAGE_KEY, RECENTLY_VIEWED_STORAGE_KEY, MAX_RECENTLY_VIEWED = 12, MAX_GUEST_WISHLIST = 50; readGuestWishlistIds,
                        toggleGuestWishlistId, clearGuestWishlist, readRecentlyViewedIds, recordRecentlyViewedId, subscribeToClientLists, syncGuestWishlistWithAccount
@@ -260,6 +289,11 @@ frontend/src/
                        buildCouponCreateInput(draft) (blank optional fields -> '0.00'/null), parsePromotionPreview, parseCoupon, parseGiftCard,
                        previewPromotions(input) (POST /api/promotions/preview), fetchMasterCoupons(), createMasterCoupon(input),
                        fetchAdminCoupons(), createAdminCoupon(input), fetchAdminGiftCards(), createAdminGiftCard(input)
+  lib/sales.ts         SaleCampaign(product_id), SaleCampaignCreateInput(productId), SaleCampaignUpdateInput, SaleCampaignFormDraft(productId),
+                       SaleApiError(status, detail); parseSaleCampaign(value), formatPercentValue(value),
+                       buildSaleCampaignCreateInput(draft) (null when the draft is invalid, productId -> product_id),
+                       fetchMasterSales(), createMasterSale(input), updateMasterSale(id, input), fetchAdminSales(), createAdminSale(input),
+                       updateAdminSale(id, input) (PATCH bodies carry changed fields only; clearWindow -> clear_window)
   lib/chat.ts          ChatThread, ChatInbox, ChatMessage, OpenThreadInput, ChatApiError(status, detail); CHAT_POLL_INTERVAL_MS 8000,
                        CHAT_UNREAD_POLL_INTERVAL_MS 30000, MAX_CHAT_MESSAGE_LENGTH 2000; openOrGetThread(input), fetchChatThreads(), fetchThreadMessages(id),
                        sendThreadMessage(id, body), uploadThreadAttachment(id, file), flagChatMessage(id)
@@ -269,7 +303,8 @@ frontend/src/
                        downloadGdprExportJson(), anonymizeMyAccount() (revoke-all/anonymize also clear stored tokens)
   components/header.tsx Header() (theme Light|Dark switcher, currency switcher, unread badge, /messages, /account links); cookie-banner.tsx CookieBanner(); api-status.tsx ApiStatus();
                        auth/login-form.tsx LoginForm() (+/reset-password); register-form.tsx RegisterForm(); auth/reset-password-form.tsx ResetPasswordForm()
-  components/catalog/catalog-view.tsx CatalogView(); product-card.tsx ProductCard({product}); like-button.tsx LikeButton({productId, likesCount, variant})
+  components/catalog/catalog-view.tsx CatalogView() (on_sale=1 filter); product-card.tsx ProductCard({product}); discount-price.tsx DiscountPrice({price,
+                       originalPrice?, discountPercent?, size: 'sm' | 'lg'}) (-XX% badge + struck-through price); like-button.tsx LikeButton({productId, likesCount, variant})
   components/product/product-gallery.tsx ProductGallery({images, title}); ProductViewTracker({productId, slug}); RecentlyViewed({excludeProductId});
                        product-share.tsx ProductShare({productId, title, imageUrl}); product-purchase-panel.tsx ProductPurchasePanel({product});
                        product-reviews.tsx ProductReviews({slug}); contact-maker-button.tsx ContactMakerButton({product})
@@ -290,7 +325,9 @@ frontend/src/
                        admin-promotions-panel.tsx AdminPromotionsPanel() (platform coupons + gift cards, local GiftCardForm/GiftCardList);
                        admin-audit-panel.tsx AdminAuditPanel()
   components/promotions/ coupon-create-form.tsx CouponCreateForm({namespace: PromotionsNamespace ('MasterOps'|'Admin'), createCoupon, onCreated});
-                       coupon-list.tsx CouponList({namespace, coupons})
+                       coupon-list.tsx CouponList({namespace, coupons}); sale-campaigns-panel.tsx SaleCampaignsPanel({namespace, fetchCampaigns,
+                       fetchProducts, createCampaign, updateCampaign}) (create form + list with active toggle, categories via
+                       fetchCategories, optional single-product scope via fetchProducts)
   app/[locale]/layout.tsx LocaleLayout (THEME_INIT_SCRIPT in <head>, suppressHydrationWarning on <html>), generateStaticParams(), generateMetadata(); page.tsx HomePage; products/[slug]/page.tsx ProductPage (OG, JSON-LD);
                        wishlist|cart|orders|messages|account|login|register|reset-password page.tsx (WishlistPage, CartPage, OrdersPage, MessagesPage,
                        AccountPage, LoginPage, RegisterPage, ResetPasswordPage); globals.css Tailwind v4 entry (@custom-variant dark, color-scheme + surface base rules)

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
-from app.api.serializers import card_to_public, image_response, variant_response
+from app.api.serializers import card_to_public, cards_to_public, image_response, variant_response
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.media.storage import StorageService, get_storage_service
@@ -24,7 +24,7 @@ from app.schemas.product import (
     ProductVariantUpdateRequest,
     ProductViewResponse,
 )
-from app.services import product_service, variant_service
+from app.services import product_service, sale_service, variant_service
 
 categories_router = APIRouter(prefix="/api/categories", tags=["categories"])
 products_router = APIRouter(prefix="/api/products", tags=["products"])
@@ -141,6 +141,7 @@ def read_public_products(
     shop_slug: str | None = None,
     search: str | None = None,
     in_stock_only: bool = False,
+    on_sale_only: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ProductListResponse:
@@ -150,11 +151,12 @@ def read_public_products(
         shop_slug=shop_slug,
         search=search,
         in_stock_only=in_stock_only,
+        on_sale_only=on_sale_only,
         limit=limit,
         offset=offset,
     )
     return ProductListResponse(
-        items=[card_to_public(card) for card in cards], total=total, limit=limit, offset=offset
+        items=cards_to_public(session, cards), total=total, limit=limit, offset=offset
     )
 
 
@@ -162,7 +164,7 @@ def read_public_products(
 @products_router.get("/by-ids", response_model=list[ProductPublicResponse])
 def read_products_by_ids(ids: str, session: DbSession) -> list[ProductPublicResponse]:
     cards = product_service.get_products_by_ids(session, _parse_ids(ids))
-    return [card_to_public(card) for card in cards]
+    return cards_to_public(session, cards)
 
 
 @products_router.get("/{slug}", response_model=ProductPublicResponse)
@@ -171,7 +173,8 @@ def read_public_product(slug: str, session: DbSession) -> ProductPublicResponse:
         card = product_service.get_public_product_by_slug(session, slug)
     except product_service.ProductError as exc:
         _raise_http_error(exc)
-    return card_to_public(card)
+    campaigns = sale_service.list_active_sale_campaigns(session)
+    return card_to_public(card, campaigns)
 
 
 @products_router.post("/{slug}/view", response_model=ProductViewResponse)
@@ -191,7 +194,7 @@ def read_master_products(
         cards = product_service.list_master_products(session, current_user)
     except product_service.ProductError as exc:
         _raise_http_error(exc)
-    return [card_to_public(card) for card in cards]
+    return cards_to_public(session, cards)
 
 
 @master_router.post("", response_model=ProductPublicResponse, status_code=status.HTTP_201_CREATED)
@@ -202,7 +205,7 @@ def create_master_product(
         card = product_service.create_master_product(session, current_user, payload)
     except product_service.ProductError as exc:
         _raise_http_error(exc)
-    return card_to_public(card)
+    return cards_to_public(session, [card])[0]
 
 
 @master_router.put("/{product_id}", response_model=ProductPublicResponse)
@@ -213,7 +216,7 @@ def update_master_product(
         card = product_service.update_master_product(session, current_user, product_id, payload)
     except product_service.ProductError as exc:
         _raise_http_error(exc)
-    return card_to_public(card)
+    return cards_to_public(session, [card])[0]
 
 
 @master_router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -19,10 +19,11 @@ from app.models.order import (
     SubOrderStatus,
 )
 from app.models.product import Product, ProductVariant
+from app.models.promotion import SaleCampaign
 from app.models.shop import Shop
 from app.models.user import User
 from app.schemas.order import CheckoutItemInput, ShippingAddressInput
-from app.services import promotion_service
+from app.services import promotion_service, sale_service
 from app.services.variant_service import sync_product_from_variants
 
 MONEY_PLACES = Decimal("0.01")
@@ -107,7 +108,8 @@ def create_checkout_order(
     variants = _lock_variants(session, variant_ids)
     products = _load_products(session, [variant.product_id for variant in variants.values()])
     shops = _load_shops(session, [product.shop_id for product in products.values()])
-    lines_by_shop = _collect_lines(buyer, variants, products, shops, demand)
+    campaigns = sale_service.list_active_sale_campaigns(session)
+    lines_by_shop = _collect_lines(buyer, variants, products, shops, demand, campaigns)
     applied = promotion_service.apply_promotions_on_checkout(
         session,
         shop_subtotals={
@@ -281,6 +283,7 @@ def _collect_lines(
     products: dict[int, Product],
     shops: dict[int, Shop],
     demand: dict[int, int],
+    campaigns: Sequence[SaleCampaign] = (),
 ) -> dict[int, list[_OrderLine]]:
     lines_by_shop: dict[int, list[_OrderLine]] = {}
     for variant_id in sorted(demand):
@@ -298,7 +301,13 @@ def _collect_lines(
         quantity = demand[variant_id]
         if variant.stock < quantity:
             raise InsufficientStockError(variant_id)
-        unit_price = _money(variant.price)
+        # Active sale campaigns and compare_at_price resolve through one shared pricing helper
+        unit_price = sale_service.resolve_variant_pricing(
+            variant,
+            shop_id=product.shop_id,
+            category_id=product.category_id,
+            campaigns=campaigns,
+        ).effective_price
         line = _OrderLine(
             variant=variant,
             product=product,

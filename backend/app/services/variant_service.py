@@ -87,6 +87,7 @@ def create_product_variant(
         title=dict(data.title),
         attributes=dict(data.attributes),
         price=data.price,
+        compare_at_price=data.compare_at_price,
         stock=data.stock,
         is_default=data.is_default,
         position=data.position,
@@ -123,6 +124,7 @@ def update_product_variant(
     variant.title = dict(data.title)
     variant.attributes = dict(data.attributes)
     variant.price = data.price
+    variant.compare_at_price = data.compare_at_price
     variant.stock = data.stock
     variant.is_default = data.is_default
     variant.position = data.position

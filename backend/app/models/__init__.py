@@ -19,7 +19,7 @@ from app.models.order import (
     WebhookEvent,
 )
 from app.models.product import Category, Product, ProductImage, ProductVariant
-from app.models.promotion import Coupon, DiscountType, GiftCard
+from app.models.promotion import Coupon, DiscountType, GiftCard, SaleCampaign
 from app.models.refresh_token import RefreshToken
 from app.models.review import Review
 from app.models.shop import LocalizedText, Shop
@@ -55,6 +55,7 @@ __all__ = [
     "Review",
     "ReturnRequest",
     "ReturnStatus",
+    "SaleCampaign",
     "Shop",
     "SubOrder",
     "SubOrderStatus",

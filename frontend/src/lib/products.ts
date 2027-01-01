@@ -5,36 +5,21 @@ import {formatMoneyAmount} from '@/lib/currency';
 export interface ProductImage {id: number; thumb_url: string; full_url: string; position: number;}
 
 export interface ProductVariant {
-  id: number;
-  product_id: number;
-  sku: string | null;
-  title: LocalizedText;
-  attributes: Record<string, string>;
-  price: string;
-  stock: number;
-  is_default: boolean;
-  position: number;
+  id: number; product_id: number; sku: string | null; title: LocalizedText;
+  attributes: Record<string, string>; price: string;
+  effective_price?: string | null; original_price?: string | null;
+  discount_percent?: number | null;
+  stock: number; is_default: boolean; position: number;
 }
 
 export interface Product {
-  id: number;
-  slug: string;
-  title: LocalizedText;
-  description: LocalizedText;
-  price: string;
-  vat_rate: string;
-  stock: number;
-  is_unique: boolean;
-  is_published: boolean;
-  views_count: number;
-  likes_count: number;
-  category_id: number | null;
-  shop_slug: string;
-  shop_name: string;
-  images: ProductImage[];
-  variants: ProductVariant[];
-  created_at: string;
-  updated_at: string;
+  id: number; slug: string; title: LocalizedText; description: LocalizedText;
+  price: string; effective_price?: string | null; original_price?: string | null;
+  discount_percent?: number | null; vat_rate: string; stock: number;
+  is_unique: boolean; is_published: boolean; views_count: number; likes_count: number;
+  category_id: number | null; shop_slug: string; shop_name: string;
+  images: ProductImage[]; variants: ProductVariant[];
+  created_at: string; updated_at: string;
 }
 
 export interface Category {id: number; slug: string; name: LocalizedText;}
@@ -43,7 +28,7 @@ export interface ProductList {items: Product[]; total: number; limit: number; of
 
 export interface ProductFilters {
   search?: string; categorySlug?: string; shopSlug?: string;
-  inStockOnly?: boolean; limit?: number; offset?: number;
+  inStockOnly?: boolean; onSaleOnly?: boolean; limit?: number; offset?: number;
 }
 
 export interface WishlistPayload {items: Product[]; product_ids: number[];}
@@ -76,6 +61,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const isString = (value: unknown): value is string => typeof value === 'string';
 const isNumber = (value: unknown): value is number => typeof value === 'number';
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+// Sale fields are optional and Decimals arrive as strings ("20.00").
+const isSaleField = (value: unknown): boolean =>
+  value === undefined || value === null || isString(value) || isNumber(value);
+
+function toDiscountPercent(value: unknown): number | null {
+  const amount = value === null || value === undefined ? Number.NaN : Number(value);
+  return Number.isFinite(amount) ? amount : null;
+}
+
+function normalizeVariant(variant: ProductVariant): ProductVariant {
+  return {...variant, discount_percent: toDiscountPercent(variant.discount_percent)};
+}
+
+function normalizeProduct(product: Product): Product {
+  const variants = product.variants.map(normalizeVariant);
+  return {...product, discount_percent: toDiscountPercent(product.discount_percent), variants};
+}
 
 function isLocalizedText(value: unknown): value is LocalizedText {
   return isRecord(value) && Object.values(value).every(isString);
@@ -95,24 +97,23 @@ function isStringRecord(value: unknown): value is Record<string, string> {
 
 export function isProductVariant(value: unknown): value is ProductVariant {
   return (
-    isRecord(value) &&
-    isNumber(value.id) && isNumber(value.product_id) &&
-    (value.sku === null || isString(value.sku)) &&
-    isLocalizedText(value.title) && isStringRecord(value.attributes) &&
-    isString(value.price) && isNumber(value.stock) &&
-    isBoolean(value.is_default) && isNumber(value.position)
+    isRecord(value) && isNumber(value.id) && isNumber(value.product_id) &&
+    (value.sku === null || isString(value.sku)) && isLocalizedText(value.title) &&
+    isStringRecord(value.attributes) && isString(value.price) && isNumber(value.stock) &&
+    isSaleField(value.effective_price) && isSaleField(value.original_price) &&
+    isSaleField(value.discount_percent) && isBoolean(value.is_default) && isNumber(value.position)
   );
 }
 
 function isProduct(value: unknown): value is Product {
   return (
-    isRecord(value) &&
-    isNumber(value.id) && isString(value.slug) &&
+    isRecord(value) && isNumber(value.id) && isString(value.slug) &&
     isLocalizedText(value.title) && isLocalizedText(value.description) &&
     isString(value.price) && isString(value.vat_rate) && isNumber(value.stock) &&
-    isBoolean(value.is_unique) && isBoolean(value.is_published) &&
-    isNumber(value.views_count) && isNumber(value.likes_count) &&
-    (value.category_id === null || isNumber(value.category_id)) &&
+    isSaleField(value.effective_price) && isSaleField(value.original_price) &&
+    isSaleField(value.discount_percent) &&
+    isBoolean(value.is_unique) && isBoolean(value.is_published) && isNumber(value.views_count) &&
+    isNumber(value.likes_count) && (value.category_id === null || isNumber(value.category_id)) &&
     isString(value.shop_slug) && isString(value.shop_name) &&
     Array.isArray(value.images) && value.images.every(isProductImage) &&
     Array.isArray(value.variants) && value.variants.every(isProductVariant) &&
@@ -222,6 +223,22 @@ function jsonRequest(method: 'POST' | 'PUT', body: unknown): RequestInit {
   return {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
 }
 
+async function readProduct(response: Response): Promise<Product> {
+  const payload = await readJson(response);
+  if (!isProduct(payload)) {
+    throw new ProductApiError(response.status, 'Unexpected product payload');
+  }
+  return normalizeProduct(payload);
+}
+
+async function readProductList(response: Response): Promise<Product[]> {
+  const payload = await readJson(response);
+  if (!isProductArray(payload)) {
+    throw new ProductApiError(response.status, 'Unexpected product payload');
+  }
+  return payload.map(normalizeProduct);
+}
+
 function buildProductQuery(filters: ProductFilters): string {
   const params = new URLSearchParams();
   if (filters.search !== undefined && filters.search.trim() !== '') {
@@ -235,6 +252,9 @@ function buildProductQuery(filters: ProductFilters): string {
   }
   if (filters.inStockOnly === true) {
     params.set('in_stock_only', 'true');
+  }
+  if (filters.onSaleOnly === true) {
+    params.set('on_sale_only', 'true');
   }
   if (filters.limit !== undefined) {
     params.set('limit', String(filters.limit));
@@ -266,7 +286,7 @@ export async function fetchProducts(
   if (!isProductList(payload)) {
     throw new ProductApiError(response.status, 'Unexpected product list payload');
   }
-  return payload;
+  return {...payload, items: payload.items.map(normalizeProduct)};
 }
 
 // A missing or unpublished product resolves to null so pages can call notFound().
@@ -280,11 +300,7 @@ export async function fetchProductBySlug(
   if (response.status === 404) {
     return null;
   }
-  const payload = await readJson(response);
-  if (!isProduct(payload)) {
-    throw new ProductApiError(response.status, 'Unexpected product payload');
-  }
-  return payload;
+  return readProduct(response);
 }
 
 export function normalizeProductIds(ids: readonly number[]): number[] {
@@ -304,11 +320,7 @@ export async function fetchProductsByIds(
     apiUrl(`/api/products/by-ids?ids=${normalized.join(',')}`),
     {signal, cache: 'no-store'}
   );
-  const payload = await readJson(response);
-  if (!isProductArray(payload)) {
-    throw new ProductApiError(response.status, 'Unexpected product payload');
-  }
-  return payload;
+  return readProductList(response);
 }
 
 export async function recordProductView(slug: string): Promise<number> {
@@ -341,7 +353,7 @@ export async function fetchWishlist(): Promise<WishlistPayload> {
   if (!isWishlistPayload(payload)) {
     throw new ProductApiError(response.status, 'Unexpected wishlist payload');
   }
-  return payload;
+  return {...payload, items: payload.items.map(normalizeProduct)};
 }
 
 export async function mergeGuestWishlist(productIds: readonly number[]): Promise<number[]> {
@@ -357,35 +369,19 @@ export async function mergeGuestWishlist(productIds: readonly number[]): Promise
 }
 
 export async function fetchMasterProducts(): Promise<Product[]> {
-  const response = await authorizedFetch('/api/master/products');
-  const payload = await readJson(response);
-  if (!isProductArray(payload)) {
-    throw new ProductApiError(response.status, 'Unexpected product payload');
-  }
-  return payload;
+  return readProductList(await authorizedFetch('/api/master/products'));
 }
 
 export async function createMasterProduct(input: MasterProductInput): Promise<Product> {
-  const response = await authorizedFetch('/api/master/products', jsonRequest('POST', input));
-  const payload = await readJson(response);
-  if (!isProduct(payload)) {
-    throw new ProductApiError(response.status, 'Unexpected product payload');
-  }
-  return payload;
+  return readProduct(await authorizedFetch('/api/master/products', jsonRequest('POST', input)));
 }
 
 export async function updateMasterProduct(
   productId: number, input: MasterProductInput
 ): Promise<Product> {
-  const response = await authorizedFetch(
-    `/api/master/products/${productId}`,
-    jsonRequest('PUT', input)
+  return readProduct(
+    await authorizedFetch(`/api/master/products/${productId}`, jsonRequest('PUT', input))
   );
-  const payload = await readJson(response);
-  if (!isProduct(payload)) {
-    throw new ProductApiError(response.status, 'Unexpected product payload');
-  }
-  return payload;
 }
 
 export async function deleteMasterProduct(productId: number): Promise<void> {
@@ -419,7 +415,4 @@ export async function deleteProductImage(productId: number, imageId: number): Pr
     throw await toProductApiError(response);
   }
 }
-
-
-
 

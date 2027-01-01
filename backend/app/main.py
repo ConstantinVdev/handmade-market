@@ -12,6 +12,7 @@ from app.api.products import categories_router, config_router, master_router, pr
 from app.api.promotions import (
     admin_promotions_router,
     master_coupons_router,
+    master_sales_router,
     router as promotions_router,
 )
 from app.api.reviews import router as reviews_router
@@ -49,6 +50,7 @@ app.include_router(analytics_router)
 app.include_router(orders_router)
 app.include_router(promotions_router)
 app.include_router(master_coupons_router)
+app.include_router(master_sales_router)
 app.include_router(admin_promotions_router)
 app.include_router(master_ops_router)
 app.include_router(admin_router)
